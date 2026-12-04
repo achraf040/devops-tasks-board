@@ -156,6 +156,8 @@ Le script :
 3. crée la ConfigMap `db-init-sql` à partir de `infra/db/init_db.sql` ;
 4. applique `infra/k8s/` et attend les rollouts.
 
+> ℹ️ Depuis minikube 1.39, le moteur de conteneurs par défaut est `containerd`, avec lequel `minikube docker-env` ne fonctionne pas sous Windows. Le script démarre donc Minikube avec `--container-runtime=docker`. Sur un cluster déjà créé en containerd, il construit les images en local puis les charge avec `minikube image load`.
+
 Accès : `minikube service frontend-service`, ou `kubectl port-forward svc/frontend-service 8080:80` puis http://localhost:8080.
 
 | Ressource | Rôle |

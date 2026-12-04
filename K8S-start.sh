@@ -18,17 +18,25 @@ fi
 # 1. Minikube
 if ! minikube status >/dev/null 2>&1; then
   echo "☸️  Démarrage de Minikube..."
-  minikube start --driver=docker
+  # Runtime docker : nécessaire pour "minikube docker-env"
+  minikube start --driver=docker --container-runtime=docker
 fi
 
-# 2. Utiliser le Docker interne de Minikube (les images y seront construites)
-echo "🔧 Bascule sur le Docker de Minikube..."
-eval "$(minikube docker-env --shell bash)"
-
-# 3. Build des images
-echo "🐳 Build des images..."
-docker build -t tasks/backend:latest ./backend
-docker build -t tasks/frontend:latest ./frontend
+# 2 + 3. Build des images directement dans Minikube
+if DOCKER_ENV="$(minikube docker-env --shell bash 2>/dev/null)"; then
+  echo "🔧 Bascule sur le Docker de Minikube (minikube docker-env)..."
+  eval "$DOCKER_ENV"
+  echo "🐳 Build des images..."
+  docker build -t tasks/backend:latest ./backend
+  docker build -t tasks/frontend:latest ./frontend
+else
+  # Cluster en runtime containerd : build local puis chargement dans Minikube
+  echo "🐳 Build local puis chargement des images dans Minikube..."
+  docker build -t tasks/backend:latest ./backend
+  docker build -t tasks/frontend:latest ./frontend
+  minikube image load tasks/backend:latest --overwrite
+  minikube image load tasks/frontend:latest --overwrite
+fi
 
 # 4. Script SQL d'initialisation -> ConfigMap montée dans le pod PostgreSQL
 kubectl create configmap db-init-sql \
