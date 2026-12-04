@@ -1,0 +1,47 @@
+name: devops-tasks-board
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: tasksdb
+      POSTGRES_USER: devops
+      POSTGRES_PASSWORD: devops
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Exécuté automatiquement au premier démarrage (volume vide)
+      - ../db/init_db.sql:/docker-entrypoint-initdb.d/01_init_db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devops -d tasksdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ../../backend
+    image: tasks/backend:latest
+    environment:
+      PORT: 3000
+      DATABASE_URL: "postgres://devops:devops@db:5432/tasksdb"
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ../../frontend
+    image: tasks/frontend:latest
+    environment:
+      # nginx relaie /api/* vers le backend
+      BACKEND_URL: "http://backend:3000"
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:

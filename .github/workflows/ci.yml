@@ -1,0 +1,120 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint_backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  test_backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  # Vérifie que le script SQL s'exécute sur un vrai PostgreSQL (2 fois = idempotent)
+  test_database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: tasksdb
+          POSTGRES_USER: devops
+          POSTGRES_PASSWORD: devops
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U devops" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://devops:devops@localhost:5432/tasksdb
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash infra/db/bootstrap_db.sh
+      - run: bash infra/db/bootstrap_db.sh
+
+  build_frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+
+  build_docker_images:
+    runs-on: ubuntu-latest
+    needs: [lint_backend, test_backend, build_frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image backend
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: false
+          tags: tasks/backend:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Build image frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: false
+          tags: tasks/frontend:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  # Déploiement continu : uniquement sur main, uniquement si tout est vert
+  deploy_render:
+    runs-on: ubuntu-latest
+    needs: [build_docker_images, test_database]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    env:
+      BACKEND_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_BACKEND }}
+      FRONTEND_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_FRONTEND }}
+    steps:
+      - name: Déclencher le déploiement Render
+        run: |
+          if [ -z "$BACKEND_HOOK" ] || [ -z "$FRONTEND_HOOK" ]; then
+            echo "::warning::Secrets RENDER_DEPLOY_HOOK_* absents : déploiement ignoré (voir README)."
+            exit 0
+          fi
+          curl -fsS -X POST "$BACKEND_HOOK" && echo " -> backend"
+          curl -fsS -X POST "$FRONTEND_HOOK" && echo " -> frontend"

@@ -1,0 +1,16 @@
+# Configuration non sensible de l'application
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  labels:
+    app: devops-tasks-board
+data:
+  # Backend
+  PORT: "3000"
+  # URL de la base SANS les identifiants (ceux-ci sont dans le Secret)
+  DB_HOST: "postgres-service"
+  DB_PORT: "5432"
+  DB_NAME: "tasksdb"
+  # Frontend : nginx relaie /api vers cette URL interne au cluster
+  API_URL: "http://backend-service:3000"
