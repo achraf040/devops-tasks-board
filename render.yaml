@@ -20,7 +20,7 @@ services:
     # init_db.sql est idempotent : il recrée tables + données si la base est neuve
     startCommand: cd backend && npm run db:init && npm start
     healthCheckPath: /health
-    autoDeployTrigger: "off"
+    autoDeploy: false
     envVars:
       - key: NODE_VERSION
         value: "20"
@@ -34,10 +34,9 @@ services:
   - type: web
     name: devops-tasks-frontend
     runtime: static
-    region: frankfurt
     buildCommand: cd frontend && npm ci && npm run build
     staticPublishPath: frontend/dist
-    autoDeployTrigger: "off"
+    autoDeploy: false
     envVars:
       # URL publique du backend : à vérifier après la création du service
       - key: VITE_API_URL
